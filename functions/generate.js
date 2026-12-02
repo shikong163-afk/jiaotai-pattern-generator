@@ -38,6 +38,36 @@ function normalize(size, ratio) {
   return { size, ratio };
 }
 
+function parseFormBody(text) {
+  const data = {};
+  new URLSearchParams(String(text || "")).forEach((value, key) => {
+    if (!Object.prototype.hasOwnProperty.call(data, key)) data[key] = value;
+  });
+  return data;
+}
+
+// 读 POST 正文：先按 JSON 解析，失败再按表单解析。
+// 微信 wx.request 在个别真机上会把对象写成表单编码，只调 request.json() 会立刻 400。
+export async function parseRequestBody(request) {
+  let text = "";
+  try {
+    text = await request.text();
+  } catch {
+    return null;
+  }
+  const body = String(text || "").trim();
+  if (!body) return {};
+  try {
+    const parsed = JSON.parse(body);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+    // 落到表单解析。
+  }
+  // 不依赖声明的 Content-Type，表单形状的正文一样接收。
+  if (/^[^=&\s]+=/.test(body)) return parseFormBody(body);
+  return null;
+}
+
 async function generate(env, prompt, size, ratio, headers, extras = {}) {
   if (!env.AGNES_API_KEY) return json({ error: "server_misconfigured" }, 503, headers);
   prompt = String(prompt || "").trim();
@@ -115,15 +145,13 @@ export async function onRequest(context) {
   }
 
   if (request.method === "POST") {
-    let data;
-    try {
-      data = await request.json();
-    } catch {
+    const data = await parseRequestBody(request);
+    if (!data) {
       return json({ error: "invalid_json" }, 400, headers);
     }
-    return generate(env, data?.prompt, data?.size, data?.ratio, headers, {
-      seed: data?.seed,
-      nonce: data?.nonce,
+    return generate(env, data.prompt, data.size, data.ratio, headers, {
+      seed: data.seed,
+      nonce: data.nonce,
     });
   }
 
