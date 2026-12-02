@@ -3468,6 +3468,11 @@ html.reduce-motion .primary[data-gate="confirm"] { animation: none; }
       (state.gift.phase === 'open' && !state.gift.canClose));
   }
 
+  // 第 3 关切面已开、但还没点「确认」时仍可选题或换纹；确认进第 4 关后才锁死。
+  function twistLocked(state) {
+    return !!(state.twist.cut && state.cleared.indexOf(3) !== -1);
+  }
+
   function resetTimed(t, duration) {
     return {
       choice: t.choice, chosen: !!(t && t.chosen), progress: 0, running: false,
@@ -3552,7 +3557,7 @@ html.reduce-motion .primary[data-gate="confirm"] { animation: none; }
   }
 
   function selectTwist(state, value) {
-    if (!TWIST[value] || state.twist.cut) return state;
+    if (!TWIST[value] || twistLocked(state)) return state;
     if (state.twist.type === value && state.twist.patternChosen) return state;
     return mutate(state, 3, function (s) { s.twist.type = value; s.twist.patternChosen = true; });
   }
@@ -3571,7 +3576,7 @@ html.reduce-motion .primary[data-gate="confirm"] { animation: none; }
   }
 
   function setTwist(state, patch) {
-    if (isLocked(state)) return state;
+    if (isLocked(state) || twistLocked(state)) return state;
     const p = patch || {};
     const strength = p.strength === undefined ? state.twist.strength : clamp(Math.round(Number(p.strength)), 10, 90);
     const density = p.density === undefined ? state.twist.density : clamp(Math.round(Number(p.density)), 20, 80);
@@ -3881,7 +3886,13 @@ html.reduce-motion .primary[data-gate="confirm"] { animation: none; }
       };
     }
     if (!stageReady(state, step)) {
-      return { label: '', disabled: true, action: 'none', tip: '用工具做满本关条件' };
+      let tip = '用工具做满本关条件';
+      if (step === 3) {
+        tip = state.twist.cut && !state.twist.patternChosen
+          ? '切面已开 · 仍可点一枚纹样，选完再点「确认」进第 4 关'
+          : '绞棒选纹、定绞向、切面';
+      }
+      return { label: '', disabled: true, action: 'none', tip: tip };
     }
     return {
       label: '确认', seal: '确认', disabled: false, action: 'confirm',
@@ -4337,6 +4348,7 @@ html.reduce-motion .primary[data-gate="confirm"] { animation: none; }
     selectSoil: selectSoil, selectRefine: selectRefine, addClay: addClay, setColor: setColor,
     setWeight: setWeight, swapMainColors: swapMainColors, knead: knead,
     selectTwist: selectTwist, twistOnce: twistOnce, cutTwist: cutTwist, setTwist: setTwist,
+    twistLocked: twistLocked,
     selectVessel: selectVessel, selectForm: selectForm, setFormParams: setFormParams, resetForm: resetForm,
     selectDry: selectDry, selectGlaze: selectGlaze, setGloss: setGloss, selectFire: selectFire,
     confirmStep: confirmStep, startDry: startDry, startFire: startFire, tick: tick,
@@ -9370,7 +9382,13 @@ html.reduce-motion .primary[data-gate="confirm"] { animation: none; }
     }
     if (step === 3) {
       if (Core.stageReady(state, 3)) return '纹样已建立 · 点「确认」进第 4 关';
-      return '绞棒选纹、定绞向、切面';
+      const miss3 = [];
+      if (!state.clayLight || !state.clayDark) miss3.push('先回第 2 关补泥');
+      if (!state.knead) miss3.push('先揉合一次');
+      if (!state.twist.patternChosen) miss3.push(state.twist.cut ? '切面已开 · 点右侧纹样' : '绞棒选纹样');
+      if (!state.twist.count) miss3.push('定绞向');
+      if (!state.twist.cut) miss3.push('打开切面');
+      return miss3.join('、');
     }
     if (step === 4) return state.vesselChosen ? Core.VESSEL[state.vessel].label + ' · 点「确认」进第 5 关' : '陶范选器型';
     if (step === 5) {
@@ -9846,6 +9864,8 @@ html.reduce-motion .primary[data-gate="confirm"] { animation: none; }
       if (state !== before) {
         afterMutation({ rebuild: true });
         announce('已选 ' + btn.querySelector('strong').textContent + '。仍停在本关，点「确认」才进下一关。');
+      } else if (group === 'twist' && Core.twistLocked(state)) {
+        announce('第 3 关已确认，纹样已锁定；如需改纹，请先回第 2 关调整配方，再重做第 3 关。');
       }
       return;
     }
@@ -10034,6 +10054,8 @@ html.reduce-motion .primary[data-gate="confirm"] { animation: none; }
     if (state !== before) {
       afterMutation({ rebuild: false });
       announce('纹样 · ' + Core.TWIST[key].label + '。');
+    } else if (Core.twistLocked(state)) {
+      announce('第 3 关已确认，纹样已锁定；如需改纹，请先回第 2 关调整配方，再重做第 3 关。');
     }
   }
 
